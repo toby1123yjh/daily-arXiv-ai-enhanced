@@ -24,7 +24,10 @@ concurrency:
 jobs:
   update-heat:
     runs-on: ubuntu-latest
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.display_title != 'Single paper check')
     timeout-minutes: 15
 
     steps:
@@ -49,8 +52,9 @@ jobs:
           python-version: "3.12"
 
       - name: Run 14-day rolling heat & All-Time Labs archive update
-        if: steps.checkout_data.outcome == 'success'
+        if: steps.checkout_data.outcome == 'success' && hashFiles('data_branch/data/*.jsonl') != ''
         working-directory: code
+        id: heat
         env:
           GITHUB_TOKEN: ${{ secrets.TOKEN_GITHUB || secrets.GITHUB_TOKEN }}
           LANGUAGE: ${{ vars.LANGUAGE || 'Chinese' }}
@@ -63,7 +67,7 @@ jobs:
             --language "${LANGUAGE}"
 
       - name: Commit and push heat data to data branch
-        if: steps.checkout_data.outcome == 'success'
+        if: steps.heat.outcome == 'success'
         working-directory: data_branch
         run: |
           git config user.email "${{ vars.EMAIL || 'github-actions[bot]@users.noreply.github.com' }}"

@@ -38,9 +38,11 @@ def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", type=str, required=True, help="jsonline data file")
     parser.add_argument("--max_workers", type=int, default=1, help="Maximum number of parallel workers")
+    parser.add_argument("--test-one", action="store_true",
+                        help="Validate one paper without retries or writing a daily report")
     return parser.parse_args()
 
-def process_single_item(chain, item: Dict, language: str) -> Dict:
+def process_single_item(chain, item: Dict, language: str, *, test_one=False) -> Dict:
     def check_github_code(content: str) -> Dict:
         """提取并验证 GitHub 链接"""
         code_info = {}
@@ -111,13 +113,16 @@ def process_single_item(chain, item: Dict, language: str) -> Dict:
     paper_summary = (item.get("summary") or "").strip()
     content_payload = f"Title: {paper_title}\n\nAbstract: {paper_summary}" if paper_title else paper_summary
 
-    max_parse_attempts = 2
+    max_parse_attempts = 1 if test_one else 2
     for attempt in range(max_parse_attempts):
         try:
             response: Structure = chain.invoke({
                 "language": language,
                 "content": content_payload
             })
+            if test_one and (not isinstance(response, Structure) or
+                             any(not getattr(response, k).strip() for k in default_ai_fields)):
+                raise ValueError("Expected a complete structured paper analysis")
             if response is None:
                 if attempt + 1 < max_parse_attempts:
                     print(
@@ -134,6 +139,8 @@ def process_single_item(chain, item: Dict, language: str) -> Dict:
                 item['AI'] = response.model_dump()
             break
         except ValidationError as e:
+            if test_one:
+                raise
             if attempt + 1 < max_parse_attempts:
                 print(
                     f"Validation error for {item.get('id', 'unknown')}, retrying: {e}",
@@ -150,6 +157,8 @@ def process_single_item(chain, item: Dict, language: str) -> Dict:
             )
             break
         except langchain_core.exceptions.OutputParserException as e:
+            if test_one:
+                raise
             # 尝试从错误信息中提取 JSON 字符串并修复
             error_msg = str(e)
             partial_data = {}
@@ -185,14 +194,14 @@ def process_single_item(chain, item: Dict, language: str) -> Dict:
             return None
     return item
 
-def process_all_items(data: List[Dict], model_name: str, language: str, max_workers: int) -> List[Dict]:
-    """并行处理所有数据项"""
+def build_chain(model_name: str, *, test_one=False):
     llm = ChatOpenAI(
         **build_chat_openai_kwargs(
             model_name=model_name,
             base_url=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
             api_key=os.environ.get("OPENAI_API_KEY", ""),
-        )
+        ),
+        **({"max_retries": 0} if test_one else {}),
     ).with_structured_output(Structure, method="function_calling")
 
     print('Connect to:', model_name, file=sys.stderr)
@@ -202,7 +211,12 @@ def process_all_items(data: List[Dict], model_name: str, language: str, max_work
         HumanMessagePromptTemplate.from_template(template=template)
     ])
 
-    chain = prompt_template | llm
+    return prompt_template | llm
+
+
+def process_all_items(data: List[Dict], model_name: str, language: str, max_workers: int) -> List[Dict]:
+    """并行处理所有数据项"""
+    chain = build_chain(model_name)
     
     # 使用线程池并行处理
     processed_data = [None] * len(data)  # 预分配结果列表
@@ -236,6 +250,17 @@ def main():
     args = parse_args()
     model_name = os.environ.get("MODEL_NAME", "gpt-4o-mini")
     language = os.environ.get("LANGUAGE", 'Chinese')
+
+    if args.test_one:
+        with open(args.data, encoding="utf-8") as f:
+            paper = json.loads(next(line for line in f if line.strip()))
+        print(f"Testing one paper: {paper['id']} | {paper['title']}")
+        result = process_single_item(build_chain(model_name, test_one=True), paper,
+                                     language, test_one=True)
+        if result is None:
+            raise RuntimeError("Test paper was filtered; no result to verify")
+        print(json.dumps({"id": result["id"], "AI": result["AI"]}, ensure_ascii=False))
+        return
 
     # 检查并删除目标文件
     target_file = args.data.replace('.jsonl', f'_AI_enhanced_{language}.jsonl')
