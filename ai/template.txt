@@ -1,4 +1,3 @@
-Please analyze the following paper (title and abstract), summarize its key sections, and assign 1 to 2 primary research area IDs in the `topics` field.
+请把下面的论文整理成一份简短的速览。第一栏单独展示，读者只看这一栏也应明白论文的要点。其余各栏补充不同的信息，不必反复概括。
 
-Content:
 {content}

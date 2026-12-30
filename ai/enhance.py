@@ -30,8 +30,10 @@ from runtime import (
 
 if os.path.exists('.env'):
     dotenv.load_dotenv()
-template = open("template.txt", "r").read()
-system = open("system.txt", "r").read()
+with open("template.txt", encoding="utf-8") as f:
+    template = f.read()
+with open("system.txt", encoding="utf-8") as f:
+    system = f.read()
 
 def parse_args():
     """解析命令行参数"""
@@ -111,7 +113,7 @@ def process_single_item(chain, item: Dict, language: str, *, test_one=False) -> 
     
     paper_title = (item.get("title") or "").strip()
     paper_summary = (item.get("summary") or "").strip()
-    content_payload = f"Title: {paper_title}\n\nAbstract: {paper_summary}" if paper_title else paper_summary
+    content_payload = f"标题：{paper_title}\n\n摘要：{paper_summary}" if paper_title else paper_summary
 
     max_parse_attempts = 1 if test_one else 2
     for attempt in range(max_parse_attempts):
@@ -195,16 +197,19 @@ def process_single_item(chain, item: Dict, language: str, *, test_one=False) -> 
     return item
 
 def build_chain(model_name: str, *, test_one=False):
-    llm = ChatOpenAI(
-        **build_chat_openai_kwargs(
-            model_name=model_name,
-            base_url=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
-            api_key=os.environ.get("OPENAI_API_KEY", ""),
-        ),
-        **({"max_retries": 0} if test_one else {}),
-    ).with_structured_output(Structure, method="function_calling")
+    kwargs = build_chat_openai_kwargs(
+        model_name=model_name,
+        base_url=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        api_key=os.environ.get("OPENAI_API_KEY", ""),
+    )
+    effort = os.getenv("REASONING_EFFORT", "").strip()
+    if effort:
+        kwargs["reasoning_effort"] = effort
+    if test_one:
+        kwargs["max_retries"] = 0
+    llm = ChatOpenAI(**kwargs).with_structured_output(Structure, method="function_calling")
 
-    print('Connect to:', model_name, file=sys.stderr)
+    print('Connect to:', model_name, 'reasoning_effort:', effort or 'default', file=sys.stderr)
     
     prompt_template = ChatPromptTemplate.from_messages([
         SystemMessagePromptTemplate.from_template(system),

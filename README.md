@@ -143,6 +143,7 @@ This repository automatically crawls **cs.CV, cs.GR, cs.CL, cs.AI, cs.CE, cs.GT,
    - `CATEGORIES`: Comma-separated arXiv categories, e.g. `cs.CL, cs.CV`
    - `LANGUAGE`: Target summary language, e.g. `Chinese` or `English`
    - `MODEL_NAME`: Model name, e.g. `deepseek-chat`
+   - `REASONING_EFFORT`: Optional reasoning effort, e.g. `medium`. Leave unset to use the provider default.
    - `EMAIL`: Git commit email for pushing daily data
    - `NAME`: Git commit username
 5. Go to **Actions**:

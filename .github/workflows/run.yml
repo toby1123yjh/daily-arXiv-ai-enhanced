@@ -91,6 +91,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
           MODEL_NAME: ${{ vars.MODEL_NAME }}
+          REASONING_EFFORT: ${{ vars.REASONING_EFFORT }}
         run: |
           ../.venv/bin/python enhance.py --data "../data/$DAY.jsonl" ${{ inputs.test_one && '--test-one' || '--max_workers 8' }}
 

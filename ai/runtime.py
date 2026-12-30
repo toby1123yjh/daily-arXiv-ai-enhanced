@@ -119,13 +119,9 @@ def build_topics_field_description(config_path: Path = TOPICS_CONFIG_PATH) -> st
     """Build concise enum instruction for structured LLM topic tagging."""
     catalog = load_topic_catalog(config_path)
     if not catalog:
-        return "Optional list of 1 to 2 primary research area IDs; return [] if none fit."
-    choices = ", ".join(f"{t['id']} ({t['en']})" for t in catalog)
-    return (
-        "Select 1 to 2 most relevant primary research area IDs strictly from this fixed list "
-        "(use exact snake_case IDs, ordered by relevance; return [] if none clearly fit): "
-        f"{choices}"
-    )
+        return "没有可用的研究方向列表，返回 []。"
+    choices = ", ".join(f"{t['id']} ({t['zh']})" for t in catalog)
+    return f"从以下研究方向中按相关性选出一到两个，只返回原始 ID。没有合适的就返回 []：{choices}"
 
 
 def normalize_llm_topics(

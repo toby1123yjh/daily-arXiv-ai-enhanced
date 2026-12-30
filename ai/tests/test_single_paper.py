@@ -7,6 +7,23 @@ import enhance
 from structure import Structure
 
 
+class ReasoningEffortTests(unittest.TestCase):
+    @patch("enhance.ChatOpenAI")
+    @patch.dict("os.environ", OPENAI_API_KEY="test", clear=True)
+    def test_effort_is_opt_in(self, client):
+        client.return_value.with_structured_output.return_value = lambda value: value
+        enhance.build_chain("gpt-6.3-astra")
+        self.assertNotIn("reasoning_effort", client.call_args.kwargs)
+        with patch.dict("os.environ", REASONING_EFFORT="medium"):
+            enhance.build_chain("gpt-6.3-astra")
+        self.assertEqual("medium", client.call_args.kwargs["reasoning_effort"])
+        self.assertNotIn("max_retries", client.call_args.kwargs)
+        with patch.dict("os.environ", REASONING_EFFORT="low"):
+            enhance.build_chain("gpt-6.3-astra", test_one=True)
+        self.assertEqual("low", client.call_args.kwargs["reasoning_effort"])
+        self.assertEqual(0, client.call_args.kwargs["max_retries"])
+
+
 @patch("enhance.is_sensitive", return_value=False)
 class SinglePaperTests(unittest.TestCase):
     @patch("enhance.build_chain")
@@ -24,7 +41,7 @@ class SinglePaperTests(unittest.TestCase):
                     patch.dict("os.environ", LANGUAGE="Chinese"):
                 enhance.main()
             build.return_value.invoke.assert_called_once_with(
-                {"language": "Chinese", "content": "Title: A\n\nAbstract: first"}
+                {"language": "Chinese", "content": "标题：A\n\n摘要：first"}
             )
             self.assertEqual("existing", report.read_text())
 
