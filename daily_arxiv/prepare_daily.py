@@ -57,15 +57,20 @@ def prepare(day, categories, store, output, test_one):
         print(f"Incomplete categories in {label}; trying next source")
     else:
         if test_one:
-            raise RuntimeError("No complete cached input. Test mode will not start a full crawl.")
-        label = "arXiv"
-        subprocess.run(
-            [sys.executable, "-m", "scrapy", "crawl", "arxiv", "-O", str(target.resolve())],
-            cwd=Path(__file__).resolve().parent,
-            env={**os.environ, "CATEGORIES": ",".join(sorted(categories))},
-            check=True,
-        )
-        papers = select_papers(target.read_text(encoding="utf-8"), categories)
+            fallback = latest_complete_cache(store, categories, name)
+            if fallback is None:
+                raise RuntimeError("No complete cached input. Test mode will not start a full crawl.")
+            label, papers = fallback
+            print(f"Test mode: reusing {label}")
+        else:
+            label = "arXiv"
+            subprocess.run(
+                [sys.executable, "-m", "scrapy", "crawl", "arxiv", "-O", str(target.resolve())],
+                cwd=Path(__file__).resolve().parent,
+                env={**os.environ, "CATEGORIES": ",".join(sorted(categories))},
+                check=True,
+            )
+            papers = select_papers(target.read_text(encoding="utf-8"), categories)
 
     print(f"{day}: {len(papers)} unique papers from {label}")
     raw = "".join(json.dumps(p, ensure_ascii=False) + "\n" for p in papers)
@@ -73,6 +78,22 @@ def prepare(day, categories, store, output, test_one):
     if papers and label != "own cache":
         cache.parent.mkdir(parents=True, exist_ok=True)
         cache.write_text(raw, encoding="utf-8")
+
+
+def latest_complete_cache(store, categories, current_name):
+    """Find the newest complete dated input for single-paper checks."""
+    candidates = list((store / "raw-cache").glob("????-??-??.jsonl"))
+    candidates += list((store / "data").glob("????-??-??.jsonl"))
+    for path in sorted(candidates, key=lambda item: item.name, reverse=True):
+        if path.name == current_name:
+            continue
+        try:
+            papers = select_papers(path.read_text(encoding="utf-8"), categories)
+        except (FileNotFoundError, ValueError):
+            continue
+        if categories <= {paper["categories"][0] for paper in papers}:
+            return f"cached input {path.name}", papers
+    return None
 
 
 def download(name):

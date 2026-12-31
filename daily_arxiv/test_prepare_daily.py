@@ -52,6 +52,17 @@ class PrepareDailyTests(unittest.TestCase):
             self.run_prepare()
         crawl.assert_not_called()
 
+    @patch("prepare_daily.download")
+    def test_test_one_reuses_latest_complete_cache(self, download):
+        cache = self.store / "raw-cache"
+        cache.mkdir(parents=True)
+        (cache / "2026-12-28.jsonl").write_text(
+            paper("old", "cs.AI"), encoding="utf-8"
+        )
+
+        self.assertEqual(paper("old", "cs.AI"), self.run_prepare())
+        download.assert_called_once_with(self.name)
+
     @patch("prepare_daily.download", return_value="<html>not a paper</html>")
     def test_bad_upstream_falls_back_to_crawler(self, download):
         def crawl(args, **kwargs):
