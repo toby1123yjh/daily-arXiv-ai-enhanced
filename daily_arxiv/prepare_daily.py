@@ -14,6 +14,14 @@ from urllib.request import urlopen
 UPSTREAM = "https://raw.githubusercontent.com/dw-dengwei/daily-arXiv-ai-enhanced/data/data"
 
 
+def _available_categories(papers):
+    return {
+        category
+        for paper in papers
+        for category in paper.get("categories", [])
+    }
+
+
 def select_papers(text, categories):
     papers = {}
     for line in text.splitlines():
@@ -52,7 +60,7 @@ def prepare(day, categories, store, output, test_one):
             print(f"Cannot use {label}: {exc}", file=sys.stderr)
             continue
         # A partial upstream category set must not silently narrow the daily crawl.
-        if categories <= {p["categories"][0] for p in papers}:
+        if categories <= _available_categories(papers):
             break
         print(f"Incomplete categories in {label}; trying next source")
     else:
@@ -91,7 +99,7 @@ def latest_complete_cache(store, categories, current_name):
             papers = select_papers(path.read_text(encoding="utf-8"), categories)
         except (FileNotFoundError, ValueError):
             continue
-        if categories <= {paper["categories"][0] for paper in papers}:
+        if categories <= _available_categories(papers):
             return f"cached input {path.name}", papers
     return None
 

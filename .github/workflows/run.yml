@@ -79,7 +79,7 @@ jobs:
         working-directory: daily_arxiv
         run: |
           status=0
-          ../.venv/bin/python daily_arxiv/check_stats.py || status=$?
+          ../.venv/bin/python daily_arxiv/check_stats.py --date "$DAY" || status=$?
           case "$status" in
             0) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
             1) echo "No new papers" ;;

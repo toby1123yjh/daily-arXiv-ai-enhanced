@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -56,8 +57,61 @@ class RetryTests(unittest.TestCase):
         chain.invoke.assert_called_once()
 
 
+class CheckpointTests(unittest.TestCase):
+    @patch("enhance.build_chain")
+    @patch("enhance.is_sensitive", return_value=False)
+    def test_resume_reuses_completed_papers(self, sensitive, build):
+        build.return_value.invoke.return_value = Structure(
+            tldr="new", motivation="why", method="how", result="what", conclusion="done"
+        )
+        with TemporaryDirectory() as tmp:
+            checkpoint = Path(tmp) / "checkpoint.jsonl"
+            existing = {
+                "id": "1",
+                "title": "A",
+                "summary": "first",
+                "AI": {
+                    "tldr": "cached",
+                    "motivation": "cached",
+                    "method": "cached",
+                    "result": "cached",
+                    "conclusion": "cached",
+                    "topics": [],
+                },
+            }
+            checkpoint.write_text(json.dumps(existing) + "\n")
+            result = enhance.process_all_items(
+                [
+                    {"id": "1", "title": "A", "summary": "first"},
+                    {"id": "2", "title": "B", "summary": "second"},
+                ],
+                "test-model",
+                "Chinese",
+                1,
+                checkpoint_file=str(checkpoint),
+                checkpoint={"1": existing},
+            )
+            self.assertEqual("cached", result[0]["AI"]["tldr"])
+            self.assertEqual("new", result[1]["AI"]["tldr"])
+            build.return_value.invoke.assert_called_once()
+            self.assertEqual(2, len(checkpoint.read_text().splitlines()))
+
+
 @patch("enhance.is_sensitive", return_value=False)
 class SinglePaperTests(unittest.TestCase):
+    def test_sensitive_filter_is_called_once_for_generated_payload(self, sensitive):
+        chain = Mock()
+        chain.invoke.return_value = Structure(
+            tldr="ok", motivation="why", method="how", result="what", conclusion="done"
+        )
+        result = enhance.process_single_item(
+            chain, {"id": "1", "title": "A", "summary": "first"}, "Chinese"
+        )
+        self.assertIsNotNone(result)
+        self.assertEqual(2, sensitive.call_count)
+        self.assertIn("ok", sensitive.call_args_list[1].args[0])
+        self.assertIn("done", sensitive.call_args_list[1].args[0])
+
     @patch("enhance.build_chain")
     def test_only_one_request_and_no_report_overwrite(self, build, sensitive):
         build.return_value.invoke.return_value = Structure(

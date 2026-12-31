@@ -4,7 +4,7 @@ import sys
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import List, Dict
+from typing import List, Dict, Mapping
 from queue import Queue
 from threading import Lock
 import requests
@@ -54,6 +54,10 @@ def parse_args():
     parser.add_argument("--max_workers", type=int, default=1, help="Maximum number of parallel workers")
     parser.add_argument("--test-one", action="store_true",
                         help="Validate one paper without retries or writing a daily report")
+    parser.add_argument("--paper-id", type=str,
+                        help="Paper ID to use with --test-one")
+    parser.add_argument("--test-count", type=int,
+                        help="Validate the first N papers without writing a daily report")
     return parser.parse_args()
 
 
@@ -250,9 +254,13 @@ def process_single_item(chain, item: Dict, language: str, *, test_one=False) -> 
     item['AI']['topics'] = normalize_llm_topics(item['AI'].get('topics'))
 
     # 检查 AI 生成的所有字段
-    for v in item.get("AI", {}).values():
-        if is_sensitive(str(v)):
-            return None
+    generated_text = "\n\n".join(
+        str(value).strip()
+        for value in item.get("AI", {}).values()
+        if value is not None and str(value).strip()
+    )
+    if generated_text and is_sensitive(generated_text):
+        return None
     return item
 
 def build_chain(model_name: str, *, test_one=False):
@@ -278,7 +286,7 @@ def build_chain(model_name: str, *, test_one=False):
     return prompt_template | llm
 
 
-def process_all_items(data: List[Dict], model_name: str, language: str, max_workers: int) -> List[Dict]:
+def _legacy_process_all_items(data: List[Dict], model_name: str, language: str, max_workers: int) -> List[Dict]:
     """并行处理所有数据项"""
     chain = build_chain(model_name)
     print(
@@ -319,7 +327,7 @@ def process_all_items(data: List[Dict], model_name: str, language: str, max_work
     
     return processed_data
 
-def main():
+def _legacy_main():
     args = parse_args()
     model_name = os.environ.get("MODEL_NAME") or "gpt-4o-mini"
     language = os.environ.get("LANGUAGE") or "Chinese"
@@ -371,6 +379,148 @@ def main():
         for item in processed_data:
             if item is not None:
                 f.write(json.dumps(item) + "\n")
+
+def _load_checkpoint(path: str) -> Dict[str, Dict]:
+    """Load valid checkpoint records keyed by paper ID."""
+    records: Dict[str, Dict] = {}
+    if not path or not os.path.exists(path):
+        return records
+    with open(path, encoding="utf-8") as handle:
+        for line_number, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as error:
+                print(
+                    f"Ignoring malformed checkpoint line {line_number}: {error}",
+                    file=sys.stderr,
+                )
+                continue
+            paper_id = record.get("id") if isinstance(record, dict) else None
+            if paper_id:
+                records[str(paper_id)] = record
+    return records
+
+
+def process_all_items(
+    data: List[Dict],
+    model_name: str,
+    language: str,
+    max_workers: int,
+    *,
+    checkpoint_file: str | None = None,
+    checkpoint: Mapping[str, Dict] | None = None,
+) -> List[Dict]:
+    """Process pending papers and append each successful result to a checkpoint."""
+    chain = build_chain(model_name)
+    checkpoint = checkpoint or {}
+    processed_data = [checkpoint.get(str(item.get("id"))) for item in data]
+    pending = [
+        (idx, item)
+        for idx, item in enumerate(data)
+        if processed_data[idx] is None
+    ]
+    print(
+        f"AI batch: papers={len(data)}, pending={len(pending)}, "
+        f"workers={max_workers}, model={model_name}",
+        file=sys.stderr,
+    )
+    if not pending:
+        return processed_data
+
+    processing_errors = []
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_idx = {
+            executor.submit(process_single_item, chain, item, language): idx
+            for idx, item in pending
+        }
+        for future in tqdm(
+            as_completed(future_to_idx),
+            total=len(pending),
+            desc="Processing items",
+        ):
+            idx = future_to_idx[future]
+            try:
+                result = future.result()
+                processed_data[idx] = result
+                if result is not None and checkpoint_file:
+                    with open(checkpoint_file, "a", encoding="utf-8") as handle:
+                        handle.write(json.dumps(result, ensure_ascii=False) + "\n")
+                        handle.flush()
+            except Exception as error:
+                paper_id = data[idx].get("id", f"index-{idx}")
+                message = f"{paper_id}: {type(error).__name__}: {error}"
+                print(
+                    f"Item at index {idx} generated an exception: {message}",
+                    file=sys.stderr,
+                )
+                processing_errors.append(message)
+    raise_if_processing_failed(processing_errors)
+    return processed_data
+
+
+def main():
+    args = parse_args()
+    model_name = os.environ.get("MODEL_NAME") or "gpt-4o-mini"
+    language = os.environ.get("LANGUAGE") or "Chinese"
+
+    if args.test_one or args.test_count is not None:
+        if args.test_count is not None and args.test_count < 1:
+            raise ValueError("--test-count must be at least 1")
+        with open(args.data, encoding="utf-8") as handle:
+            papers = [json.loads(line) for line in handle if line.strip()]
+        if args.paper_id:
+            papers = [paper for paper in papers if str(paper.get("id")) == args.paper_id]
+            if not papers:
+                raise ValueError(f"Paper ID not found: {args.paper_id}")
+        papers = papers[: args.test_count or 1]
+        chain = build_chain(model_name, test_one=True)
+        results = []
+        for paper in papers:
+            print(f"Testing paper: {paper['id']} | {paper['title']}")
+            result = process_single_item(chain, paper, language, test_one=True)
+            if result is None:
+                raise RuntimeError(f"Test paper was filtered: {paper['id']}")
+            results.append({"id": result["id"], "AI": result["AI"]})
+        print(json.dumps(results[0] if len(results) == 1 else results, ensure_ascii=False))
+        return
+
+    target_file = args.data.replace(".jsonl", f"_AI_enhanced_{language}.jsonl")
+    checkpoint = _load_checkpoint(target_file)
+    if checkpoint:
+        print(f"Resuming from checkpoint: {target_file}", file=sys.stderr)
+
+    data = []
+    with open(args.data, encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                data.append(json.loads(line))
+
+    seen_ids = set()
+    unique_data = []
+    for item in data:
+        if item["id"] not in seen_ids:
+            seen_ids.add(item["id"])
+            unique_data.append(item)
+    data = unique_data
+    print("Open:", args.data, file=sys.stderr)
+    processed_data = process_all_items(
+        data,
+        model_name,
+        language,
+        args.max_workers,
+        checkpoint_file=target_file,
+        checkpoint=checkpoint,
+    )
+
+    temp_file = f"{target_file}.tmp"
+    with open(temp_file, "w", encoding="utf-8") as handle:
+        for item in processed_data:
+            if item is not None:
+                handle.write(json.dumps(item, ensure_ascii=False) + "\n")
+    os.replace(temp_file, target_file)
+
 
 if __name__ == "__main__":
     main()

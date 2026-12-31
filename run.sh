@@ -82,7 +82,7 @@ fi
 
 # 第二步：检查去重 / Step 2: Check duplicates  
 echo "步骤2：执行去重检查... / Step 2: Performing intelligent deduplication check..."
-python daily_arxiv/check_stats.py
+python daily_arxiv/check_stats.py --date "$today"
 dedup_exit_code=$?
 
 case $dedup_exit_code in
