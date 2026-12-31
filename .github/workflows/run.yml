@@ -24,6 +24,7 @@ jobs:
     env:
       CATEGORIES: ${{ vars.CATEGORIES || 'cs.CV' }}
       LANGUAGE: ${{ vars.LANGUAGE || 'Chinese' }}
+      AI_MAX_WORKERS: ${{ vars.AI_MAX_WORKERS || '4' }}
       GIT_AUTHOR_NAME: ${{ vars.NAME || 'github-actions[bot]' }}
       GIT_AUTHOR_EMAIL: ${{ vars.EMAIL || 'github-actions[bot]@users.noreply.github.com' }}
     steps:
@@ -89,11 +90,21 @@ jobs:
         working-directory: ai
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
-          MODEL_NAME: ${{ vars.MODEL_NAME }}
+          OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL || 'https://api.openai.com/v1' }}
+          MODEL_NAME: ${{ vars.MODEL_NAME || 'gpt-4o-mini' }}
           REASONING_EFFORT: ${{ vars.REASONING_EFFORT }}
         run: |
-          ../.venv/bin/python enhance.py --data "../data/$DAY.jsonl" ${{ inputs.test_one && '--test-one' || '--max_workers 8' }}
+          if [[ -z "$OPENAI_API_KEY" ]]; then
+            echo "::error::OPENAI_API_KEY is empty; configure the repository secret before running AI enhancement."
+            exit 1
+          fi
+          echo "AI model: $MODEL_NAME"
+          echo "AI base URL configured: $([[ -n "$OPENAI_BASE_URL" ]] && echo yes || echo no)"
+          args=(--max_workers "$AI_MAX_WORKERS")
+          if [[ "${{ inputs.test_one }}" == "true" ]]; then
+            args=(--test-one)
+          fi
+          ../.venv/bin/python enhance.py --data "../data/$DAY.jsonl" "${args[@]}"
 
       - name: Convert to Markdown
         if: steps.dedup.outputs.publish == 'true'

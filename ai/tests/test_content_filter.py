@@ -26,6 +26,16 @@ class SensitiveFilterTests(unittest.TestCase):
     def test_confirmed_sensitive_content_is_blocked(self, _post):
         self.assertTrue(is_sensitive("A paper abstract"))
 
+    @patch(
+        "content_filter.requests.post",
+        return_value=FakeResponse(200, payload=None),
+    )
+    def test_invalid_json_does_not_block_a_paper(self, _post):
+        response = FakeResponse(200)
+        response.json = lambda: (_ for _ in ()).throw(ValueError("bad json"))
+        _post.return_value = response
+        self.assertFalse(is_sensitive("A paper abstract"))
+
 
 if __name__ == "__main__":
     unittest.main()

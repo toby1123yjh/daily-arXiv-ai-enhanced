@@ -53,9 +53,9 @@ def _should_disable_thinking(model_name: str, base_url: str) -> bool:
 
 def build_chat_openai_kwargs(model_name: str, base_url: str, api_key: str) -> dict:
     """Build provider-safe ChatOpenAI settings from workflow configuration."""
-    model_name = model_name.strip()
-    base_url = base_url.strip().rstrip("/")
-    api_key = api_key.strip()
+    model_name = (model_name or "").strip()
+    base_url = (base_url or "").strip().rstrip("/")
+    api_key = (api_key or "").strip()
 
     missing = [
         name
@@ -98,7 +98,16 @@ def extract_partial_ai_fields(
 def raise_if_processing_failed(errors: list[str]) -> None:
     """Make a failed AI batch fail the workflow instead of publishing placeholders."""
     if errors:
-        raise RuntimeError(f"{len(errors)} paper(s) failed AI enhancement: {errors[0]}")
+        details = []
+        for error in errors:
+            if error not in details:
+                details.append(error)
+            if len(details) >= 5:
+                break
+        suffix = "; ".join(details)
+        if len(errors) > len(details):
+            suffix += f"; ... and {len(errors) - len(details)} more"
+        raise RuntimeError(f"{len(errors)} paper(s) failed AI enhancement: {suffix}")
 
 
 def load_topic_catalog(config_path: Path = TOPICS_CONFIG_PATH) -> List[dict]:

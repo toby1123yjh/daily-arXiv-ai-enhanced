@@ -17,7 +17,15 @@ def is_sensitive(content: str) -> bool:
     try:
         response = requests.post(FILTER_URL, json={"text": content}, timeout=5)
         if response.status_code == 200:
-            return bool(response.json().get("sensitive", False))
+            try:
+                payload = response.json()
+            except ValueError as error:
+                print(
+                    f"Sensitive check returned invalid JSON; allowing content: {error}",
+                    file=sys.stderr,
+                )
+                return False
+            return bool(payload.get("sensitive", False))
         print(
             f"Sensitive check unavailable (HTTP {response.status_code}); allowing content",
             file=sys.stderr,

@@ -2,6 +2,7 @@ import os
 import json
 import sys
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import List, Dict
 from queue import Queue
@@ -28,6 +29,17 @@ from runtime import (
     raise_if_processing_failed,
 )
 
+TRANSIENT_STATUS_CODES = {408, 409, 425, 429, 500, 502, 503, 504}
+TRANSIENT_ERROR_MARKERS = (
+    "timeout",
+    "timed out",
+    "temporarily unavailable",
+    "connection reset",
+    "connection aborted",
+    "rate limit",
+    "too many requests",
+)
+
 if os.path.exists('.env'):
     dotenv.load_dotenv()
 with open("template.txt", encoding="utf-8") as f:
@@ -44,6 +56,42 @@ def parse_args():
                         help="Validate one paper without retries or writing a daily report")
     return parser.parse_args()
 
+
+def _error_status_code(error: Exception) -> int | None:
+    """Extract an HTTP status from common OpenAI/httpx exception shapes."""
+    status_code = getattr(error, "status_code", None)
+    if isinstance(status_code, int):
+        return status_code
+    response = getattr(error, "response", None)
+    status_code = getattr(response, "status_code", None)
+    return status_code if isinstance(status_code, int) else None
+
+
+def _is_transient_error(error: Exception) -> bool:
+    status_code = _error_status_code(error)
+    if status_code in TRANSIENT_STATUS_CODES:
+        return True
+    message = str(error).lower()
+    return any(marker in message for marker in TRANSIENT_ERROR_MARKERS)
+
+
+def _invoke_with_retry(chain, payload: Dict, *, test_one: bool, paper_id: str):
+    """Retry network/provider failures without hiding auth or schema errors."""
+    attempts = 1 if test_one else 3
+    for attempt in range(attempts):
+        try:
+            return chain.invoke(payload)
+        except Exception as error:
+            if attempt + 1 >= attempts or not _is_transient_error(error):
+                raise
+            delay = min(30, 2**attempt)
+            print(
+                f"Transient AI error for {paper_id} "
+                f"(attempt {attempt + 1}/{attempts}); retrying in {delay}s: {error}",
+                file=sys.stderr,
+            )
+            time.sleep(delay)
+
 def process_single_item(chain, item: Dict, language: str, *, test_one=False) -> Dict:
     def check_github_code(content: str) -> Dict:
         """提取并验证 GitHub 链接"""
@@ -56,7 +104,7 @@ def process_single_item(chain, item: Dict, language: str, *, test_one=False) -> 
         if match:
             owner, repo = match.groups()
             # 清理 repo 名称，去掉可能的 .git 后缀或末尾的标点
-            repo = repo.rstrip(".git").rstrip(".,)")
+            repo = re.sub(r"\.git$", "", repo).rstrip(".,)")
             
             full_url = f"https://github.com/{owner}/{repo}"
             code_info["code_url"] = full_url
@@ -118,10 +166,15 @@ def process_single_item(chain, item: Dict, language: str, *, test_one=False) -> 
     max_parse_attempts = 1 if test_one else 2
     for attempt in range(max_parse_attempts):
         try:
-            response: Structure = chain.invoke({
-                "language": language,
-                "content": content_payload
-            })
+            response: Structure = _invoke_with_retry(
+                chain,
+                {
+                    "language": language,
+                    "content": content_payload,
+                },
+                test_one=test_one,
+                paper_id=item.get("id", "unknown"),
+            )
             if test_one and (not isinstance(response, Structure) or
                              any(not getattr(response, k).strip() for k in default_ai_fields)):
                 raise ValueError("Expected a complete structured paper analysis")
@@ -181,8 +234,14 @@ def process_single_item(chain, item: Dict, language: str, *, test_one=False) -> 
             print(f"Using partial AI data for {item.get('id', 'unknown')}: {list(partial_data.keys())}", file=sys.stderr)
             break
         except Exception as e:
-            print(f"Unexpected error for {item.get('id', 'unknown')}: {e}", file=sys.stderr)
-            raise RuntimeError(f"AI request failed for {item.get('id', 'unknown')}") from e
+            paper_id = item.get("id", "unknown")
+            print(
+                f"Unexpected error for {paper_id}: {type(e).__name__}: {e}",
+                file=sys.stderr,
+            )
+            raise RuntimeError(
+                f"AI request failed for {paper_id}: {type(e).__name__}: {e}"
+            ) from e
     
     # Final validation to ensure all required text fields exist and topics is a clean canonical list
     for field in default_ai_fields.keys():
@@ -199,7 +258,7 @@ def process_single_item(chain, item: Dict, language: str, *, test_one=False) -> 
 def build_chain(model_name: str, *, test_one=False):
     kwargs = build_chat_openai_kwargs(
         model_name=model_name,
-        base_url=os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1"),
+        base_url=os.environ.get("OPENAI_BASE_URL") or "https://api.openai.com/v1",
         api_key=os.environ.get("OPENAI_API_KEY", ""),
     )
     effort = os.getenv("REASONING_EFFORT", "").strip()
@@ -222,6 +281,10 @@ def build_chain(model_name: str, *, test_one=False):
 def process_all_items(data: List[Dict], model_name: str, language: str, max_workers: int) -> List[Dict]:
     """并行处理所有数据项"""
     chain = build_chain(model_name)
+    print(
+        f"AI batch: papers={len(data)}, workers={max_workers}, model={model_name}",
+        file=sys.stderr,
+    )
     
     # 使用线程池并行处理
     processed_data = [None] * len(data)  # 预分配结果列表
@@ -244,8 +307,13 @@ def process_all_items(data: List[Dict], model_name: str, language: str, max_work
                 result = future.result()
                 processed_data[idx] = result
             except Exception as e:
-                print(f"Item at index {idx} generated an exception: {e}", file=sys.stderr)
-                processing_errors.append(str(e))
+                paper_id = data[idx].get("id", f"index-{idx}")
+                message = f"{paper_id}: {type(e).__name__}: {e}"
+                print(
+                    f"Item at index {idx} generated an exception: {message}",
+                    file=sys.stderr,
+                )
+                processing_errors.append(message)
 
     raise_if_processing_failed(processing_errors)
     
@@ -253,8 +321,8 @@ def process_all_items(data: List[Dict], model_name: str, language: str, max_work
 
 def main():
     args = parse_args()
-    model_name = os.environ.get("MODEL_NAME", "gpt-4o-mini")
-    language = os.environ.get("LANGUAGE", 'Chinese')
+    model_name = os.environ.get("MODEL_NAME") or "gpt-4o-mini"
+    language = os.environ.get("LANGUAGE") or "Chinese"
 
     if args.test_one:
         with open(args.data, encoding="utf-8") as f:

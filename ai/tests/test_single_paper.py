@@ -24,6 +24,38 @@ class ReasoningEffortTests(unittest.TestCase):
         self.assertEqual(0, client.call_args.kwargs["max_retries"])
 
 
+class RetryTests(unittest.TestCase):
+    @patch("enhance.time.sleep")
+    def test_transient_provider_error_is_retried(self, sleep):
+        chain = Mock()
+        error = RuntimeError("HTTP 429: too many requests")
+        chain.invoke.side_effect = [error, Structure(
+            tldr="ok", motivation="why", method="how", result="what", conclusion="done"
+        )]
+
+        with patch("enhance.is_sensitive", return_value=False):
+            result = enhance.process_single_item(
+                chain, {"id": "1", "title": "A", "summary": "first"}, "Chinese"
+            )
+
+        self.assertEqual("ok", result["AI"]["tldr"])
+        self.assertEqual(2, chain.invoke.call_count)
+        sleep.assert_called_once_with(1)
+
+
+    def test_auth_error_is_not_retried(self):
+        chain = Mock()
+        chain.invoke.side_effect = RuntimeError("HTTP 401: invalid api key")
+
+        with patch("enhance.is_sensitive", return_value=False), \
+                self.assertRaisesRegex(RuntimeError, "AI request failed for 1"):
+            enhance.process_single_item(
+                chain, {"id": "1", "title": "A", "summary": "first"}, "Chinese"
+            )
+
+        chain.invoke.assert_called_once()
+
+
 @patch("enhance.is_sensitive", return_value=False)
 class SinglePaperTests(unittest.TestCase):
     @patch("enhance.build_chain")
