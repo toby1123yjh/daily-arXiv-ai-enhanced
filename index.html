@@ -9,13 +9,14 @@
     <link rel="shortcut icon" type="image/png" href="assets/logo2-removebg-preview.png">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="css/styles.css?v=2.2.0">
-    <link rel="stylesheet" href="css/trending.css?v=2.8.0">
+    <link rel="stylesheet" href="css/trending.css?v=2.9.0">
 
     <!-- Authentication Scripts -->
     <script src="js/auth-config.js"></script>
     <script src="js/auth.js"></script>
     <!-- Data Source Configuration -->
     <script src="js/data-config.js"></script>
+    <script src="js/paper-views.js?v=1"></script>
     <script>
         Auth.requireAuth();
         document.addEventListener('DOMContentLoaded', function() {
@@ -111,7 +112,11 @@
                         <h2>Leaderboard</h2>
                         <span class="leaderboard-count" id="leaderboardCount">0</span>
                     </div>
-                    <span class="leaderboard-hint">Click any paper to inspect AI summary, heat breakdown &amp; archived links</span>
+                    <div class="segmented-control" id="viewFilter" role="group" aria-label="浏览状态">
+                        <button class="seg-btn active" data-view="all" aria-pressed="true">全部</button>
+                        <button class="seg-btn" data-view="unseen" aria-pressed="false">未看 <span id="unseenCount">0</span></button>
+                        <button class="seg-btn" data-view="seen" aria-pressed="false">已看 <span id="seenCount">0</span></button>
+                    </div>
                 </div>
                 <div class="paper-container" id="trendingPaperContainer">
                     <div class="loading-container">
@@ -137,7 +142,7 @@
                 <div class="paper-modal-body" id="modalBody"></div>
                 <div class="paper-modal-footer">
                     <div class="paper-navigation">
-                        <span class="navigation-hint">← → navigate · Esc close</span>
+                        <button class="view-status" id="modalViewStatus" type="button"></button>
                         <span id="paperPosition" class="paper-position">-</span>
                     </div>
                     <div class="paper-modal-buttons">
@@ -198,7 +203,7 @@
                     return v !== null && v !== '' && Number.isFinite(Number(v));
                 });
             var script = document.createElement('script');
-            script.src = isSkillApi ? 'js/app.js?v=2.3.1' : 'js/trending.js?v=2.8.1';
+            script.src = isSkillApi ? 'js/app.js?v=2.3.2' : 'js/trending.js?v=2.9.0';
             document.body.appendChild(script);
         })();
     </script>

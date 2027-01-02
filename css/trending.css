@@ -498,9 +498,60 @@
   border-radius: 6px;
 }
 
-.leaderboard-hint {
-  font-size: 12.5px;
-  color: var(--text-tertiary);
+#viewFilter .seg-btn {
+  min-height: 30px;
+  font-variant-numeric: tabular-nums;
+}
+
+#viewFilter .active[data-view="unseen"],
+#unseenCount {
+  color: #0369a1;
+}
+
+#trendingPaperContainer [hidden] {
+  display: none;
+}
+
+.view-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  min-height: 26px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0369a1;
+}
+
+.view-status::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.view-status[aria-pressed="true"] {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.view-status[aria-pressed="true"]::before {
+  background: transparent;
+  border: 1px solid currentColor;
+}
+
+.view-status:hover,
+.view-status:focus-visible {
+  background: var(--surface-subtle);
+}
+
+.is-seen .paper-card-title {
+  color: var(--text-secondary);
+  font-weight: 500;
 }
 
 /* Micro Sparkbar inside Trending Cards */
@@ -552,6 +603,21 @@
 @media (max-width: 600px) {
   .trending-main {
     padding: 18px 14px 36px;
+  }
+
+  #paperModal .paper-modal-footer {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+
+  #paperModal .paper-modal-buttons {
+    margin-left: auto;
+    flex-wrap: wrap;
+  }
+
+  #paperModal .paper-position {
+    white-space: nowrap;
   }
 
   .metrics-strip {

@@ -2,7 +2,9 @@
 
 let latestPayload = null;
 let allTrendingPapers = [];
+let rankedPapers = [];
 let filteredPapers = [];
+let viewFilter = 'all';
 let currentCategory = 'all';
 const WINDOW_DAYS = 14;
 let currentMetric = 'score'; // 'score' | 'velocity'
@@ -40,6 +42,19 @@ async function fetchGitHubStats() {
 }
 
 function initToolbarListeners() {
+  const viewButtons = document.querySelectorAll('#viewFilter .seg-btn');
+  viewButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      viewFilter = btn.dataset.view;
+      viewButtons.forEach(other => {
+        other.classList.toggle('active', other === btn);
+        other.setAttribute('aria-pressed', String(other === btn));
+      });
+      applyViewFilter();
+    });
+  });
+  window.addEventListener('paper-views-changed', applyViewFilter);
+
   document.querySelectorAll('#metricToggle .seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       currentMetric = btn.dataset.metric;
@@ -64,6 +79,12 @@ function initToolbarListeners() {
 }
 
 function initModalListeners() {
+  const status = document.getElementById('modalViewStatus');
+  status.addEventListener('click', () => {
+    const paper = filteredPapers[currentModalIndex];
+    PaperViews.set(paper.id, !PaperViews.has(paper.id));
+    updateViewStatus(status, PaperViews.has(paper.id));
+  });
   document.getElementById('closeModal').addEventListener('click', closeModal);
   document.getElementById('paperModal').addEventListener('click', (event) => {
     const modal = document.getElementById('paperModal');
@@ -175,7 +196,46 @@ function renderCategoryPills() {
 }
 
 /* ==================== Ranked Trending Leaderboard ==================== */
+function updateViewStatus(button, seen) {
+  if (button.getAttribute('aria-pressed') === String(seen)) return;
+  button.setAttribute('aria-pressed', String(seen));
+  button.textContent = seen ? '已看' : '未看';
+  button.title = seen ? '标为未看' : '标为已看';
+}
+
+function applyViewFilter() {
+  // Keep the navigation list fixed while stepping through unseen papers.
+  if (document.getElementById('paperModal').classList.contains('active')) {
+    const paper = filteredPapers[currentModalIndex];
+    updateViewStatus(document.getElementById('modalViewStatus'), PaperViews.has(paper.id));
+    return;
+  }
+  const empty = document.querySelector('#trendingPaperContainer .view-empty');
+  if (!empty) return;
+  const cards = document.querySelectorAll('#trendingPaperContainer .paper-card');
+  let seenCount = 0;
+  filteredPapers = rankedPapers.filter((paper, i) => {
+    const seen = PaperViews.has(paper.id);
+    if (seen) seenCount++;
+    const visible = viewFilter === 'all' || viewFilter === (seen ? 'seen' : 'unseen');
+    const card = cards[i];
+    card.hidden = !visible;
+    card.classList.toggle('is-seen', seen);
+    updateViewStatus(card.querySelector('.view-status'), seen);
+    return visible;
+  });
+  document.getElementById('leaderboardCount').textContent = filteredPapers.length;
+  document.getElementById('seenCount').textContent = seenCount;
+  document.getElementById('unseenCount').textContent = rankedPapers.length - seenCount;
+  empty.hidden = filteredPapers.length > 0;
+  if (!empty.hidden) {
+    empty.textContent = !rankedPapers.length ? '没有符合筛选条件的论文。'
+      : viewFilter === 'unseen' ? '当前列表里的论文都看过了。' : '当前列表里还没有看过的论文。';
+  }
+}
+
 function renderLeaderboard() {
+  if (!latestPayload) return;
   const container = document.getElementById('trendingPaperContainer');
   const windowDates = getWindowDates();
   const cutoffIso = windowDates.length ? windowDates[0] : '';
@@ -207,14 +267,7 @@ function renderLeaderboard() {
     return (b.heat?.stars || 0) - (a.heat?.stars || 0);
   });
 
-  filteredPapers = list;
-  document.getElementById('leaderboardCount').textContent = String(list.length);
-
-  if (!list.length) {
-    container.innerHTML = '<div class="loading-container"><p>No matching trending papers in this filter.</p></div>';
-    return;
-  }
-
+  rankedPapers = list;
   container.innerHTML = '';
   list.forEach((paper, idx) => {
     const h = paper.heat || {};
@@ -268,6 +321,7 @@ function renderLeaderboard() {
           <span class="card-rank ${rankClass}">#${rankStr}</span>
           ${catTag}
           <span class="card-date-inline">${paper.date}</span>
+          <button type="button" class="view-status"></button>
         </div>
         <span class="heat-badge ${tierClass}" title="${badgeTitle}">${ICON_FLAME}<span>${score.toFixed(1)}</span></span>
       </div>
@@ -276,16 +330,25 @@ function renderLeaderboard() {
       <p class="paper-card-summary">${escapeHtml(paper.tldr || '')}</p>
       <div class="paper-card-footer">
         <div class="card-signals">${chips.join('')}${sparkHtml}</div>
-        <span class="paper-card-link">Read &rarr;</span>
+        <button type="button" class="paper-card-link">Read &rarr;</button>
       </div>
     `;
 
-    card.addEventListener('click', () => {
-      currentModalIndex = idx;
+    card.addEventListener('click', event => {
+      if (event.target.closest('.view-status')) {
+        PaperViews.set(paper.id, !PaperViews.has(paper.id));
+        applyViewFilter();
+        return;
+      }
+      currentModalIndex = filteredPapers.indexOf(paper);
       showPaperModal(paper, idx + 1);
     });
     container.appendChild(card);
   });
+  const empty = document.createElement('div');
+  empty.className = 'loading-container view-empty';
+  container.appendChild(empty);
+  applyViewFilter();
 }
 
 function buildMiniSparkbar(history) {
@@ -304,7 +367,8 @@ function buildMiniSparkbar(history) {
 function navigateModal(step) {
   if (!filteredPapers.length) return;
   currentModalIndex = (currentModalIndex + step + filteredPapers.length) % filteredPapers.length;
-  showPaperModal(filteredPapers[currentModalIndex], currentModalIndex + 1);
+  const paper = filteredPapers[currentModalIndex];
+  showPaperModal(paper, rankedPapers.indexOf(paper) + 1);
 }
 
 function showPaperModal(paper, rankNum) {
@@ -417,12 +481,15 @@ function showPaperModal(paper, rankNum) {
     : '-';
 
   modal.classList.add('active');
+  PaperViews.set(paper.id);
+  updateViewStatus(document.getElementById('modalViewStatus'), true);
   document.body.style.overflow = 'hidden';
 }
 
 function closeModal() {
   document.getElementById('paperModal').classList.remove('active');
   document.body.style.overflow = '';
+  applyViewFilter();
 }
 
 function getHeatTierClass(score) {

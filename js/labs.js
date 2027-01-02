@@ -945,6 +945,7 @@ function showPaperModal(paper) {
   document.getElementById('kimiChatLink').href = `https://www.kimi.com/_prefill_chat?prefill_prompt=${encodeURIComponent(prompt)}&send_immediately=true&force_search=true`;
 
   modal.classList.add('active');
+  PaperViews.set(paper.id);
   document.body.style.overflow = 'hidden';
 }
 

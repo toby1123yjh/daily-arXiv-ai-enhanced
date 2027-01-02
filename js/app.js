@@ -1907,6 +1907,7 @@ function showPaperDetails(paper, paperIndex) {
   }
   
   modal.classList.add('active');
+  PaperViews.set(paper.id);
   document.body.style.overflow = 'hidden';
 }
 
