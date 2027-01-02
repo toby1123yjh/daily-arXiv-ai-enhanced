@@ -41,7 +41,7 @@ def select_papers(text, categories):
     return list(papers.values())
 
 
-def prepare(day, categories, store, output, test_one):
+def prepare(day, categories, store, output, test_one, *, archive_only=False):
     name = f"{day}.jsonl"
     cache = store / "raw-cache" / name
     output.mkdir(parents=True, exist_ok=True)
@@ -64,6 +64,8 @@ def prepare(day, categories, store, output, test_one):
             break
         print(f"Incomplete categories in {label}; trying next source")
     else:
+        if archive_only:
+            raise RuntimeError(f"No complete archive for {day}; refusing to substitute another day.")
         if test_one:
             fallback = latest_complete_cache(store, categories, name)
             if fallback is None:
@@ -113,8 +115,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--date", type=date.fromisoformat, required=True)
     parser.add_argument("--test-one", action="store_true")
+    parser.add_argument("--archive-only", action="store_true")
     args = parser.parse_args()
     selected = {s.strip() for s in os.environ["CATEGORIES"].split(",") if s.strip()}
     if not selected:
         parser.error("CATEGORIES cannot be empty")
-    prepare(args.date, selected, Path("store"), Path("data"), args.test_one)
+    prepare(args.date, selected, Path("store"), Path("data"), args.test_one,
+            archive_only=args.archive_only)

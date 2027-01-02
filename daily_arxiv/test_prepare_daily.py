@@ -53,6 +53,20 @@ class PrepareDailyTests(unittest.TestCase):
         crawl.assert_not_called()
 
     @patch("prepare_daily.download")
+    @patch("prepare_daily.subprocess.run")
+    def test_backfill_requires_matching_archive(self, crawl, download):
+        download.return_value = paper("1", "cs.CV")
+        for test_one in (True, False):
+            with self.assertRaisesRegex(RuntimeError, str(self.day)):
+                prepare(self.day, {"cs.AI"}, self.store, self.output, test_one, archive_only=True)
+        crawl.assert_not_called()
+        self.assertFalse((self.output / self.name).exists())
+        download.return_value = paper("2", "cs.AI")
+        prepare(self.day, {"cs.AI"}, self.store, self.output, False, archive_only=True)
+        download.assert_called_with(self.name)
+        self.assertEqual(download.return_value, (self.output / self.name).read_text(encoding="utf-8"))
+
+    @patch("prepare_daily.download")
     def test_test_one_reuses_latest_complete_cache(self, download):
         cache = self.store / "raw-cache"
         cache.mkdir(parents=True)
