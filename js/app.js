@@ -21,6 +21,7 @@ let userKeywords = []; // 存储用户的关键词
 let activeAuthors = []; // 存储激活的作者
 let userAuthors = []; // 存储用户的作者
 let currentPaperIndex = 0; // 当前查看的论文索引
+let rankedPapers = [];
 let currentFilteredPapers = []; // 当前过滤后的论文列表
 let textSearchQuery = ''; // 实时文本搜索查询
 let previousActiveKeywords = null; // 文本搜索激活时，暂存之前的关键词激活集合
@@ -868,6 +869,7 @@ async function fetchGitHubStats() {
 }
 
 function initEventListeners() {
+  PaperViews.initFilter(applyViewFilter);
   // 日期选择器相关的事件监听
   const calendarButton = document.getElementById('calendarButton');
   calendarButton.addEventListener('click', (e) => {
@@ -952,6 +954,7 @@ function initEventListeners() {
     }
     // space 键显示随机论文（在没有输入框焦点且日期选择器未打开时）
     else if (event.key === ' ' || event.key === 'Spacebar') {
+      if (activeElement?.matches('button')) return;
       const paperModal = document.getElementById('paperModal');
       const datePickerModal = document.getElementById('datePickerModal');
       
@@ -1594,6 +1597,12 @@ function formatAuthorsForCard(authorsString, authorTerms = []) {
   return result.join(', ');
 }
 
+function applyViewFilter() {
+  const container = document.getElementById('paperContainer');
+  if (!container.querySelector('.view-empty') || document.getElementById('paperModal').classList.contains('active')) return;
+  currentFilteredPapers = PaperViews.filterCards(container, rankedPapers);
+}
+
 function renderPapers() {
   const container = document.getElementById('paperContainer');
   container.innerHTML = '';
@@ -1682,17 +1691,7 @@ function renderPapers() {
     : currentSortMode;
   filteredPapers = sortPapersByMode(filteredPapers, effectiveSort);
   
-  // 存储当前过滤后的论文列表，用于箭头键导航
-  currentFilteredPapers = [...filteredPapers];
-  
-  if (filteredPapers.length === 0) {
-    container.innerHTML = `
-      <div class="loading-container">
-        <p>No paper found.</p>
-      </div>
-    `;
-    return;
-  }
+  rankedPapers = filteredPapers;
   
   filteredPapers.forEach((paper, index) => {
     const paperCard = document.createElement('div');
@@ -1744,6 +1743,7 @@ function renderPapers() {
           <span class="card-rank ${rankClass}">#${rankStr}</span>
           ${primaryCatTag}
           <span class="card-date-inline">${paper.date}</span>
+          <button type="button" class="view-status"></button>
           ${paper.isMatched ? '<span class="match-pill" title="Matched filter">Matched</span>' : ''}
         </div>
         ${heatBadgeHtml}
@@ -1753,17 +1753,22 @@ function renderPapers() {
       <p class="paper-card-summary">${highlightedSummary}</p>
       <div class="paper-card-footer">
         <div class="card-signals">${signalsHtml}</div>
-        <span class="paper-card-link">Read &rarr;</span>
+        <button type="button" class="paper-card-link">Read &rarr;</button>
       </div>
     `;
     
+    PaperViews.bindStatus(paperCard.querySelector('.view-status'), paper.id, applyViewFilter);
     paperCard.addEventListener('click', () => {
-      currentPaperIndex = index; // 记录当前点击的论文索引
+      currentPaperIndex = currentFilteredPapers.indexOf(paper);
       showPaperDetails(paper, index + 1);
     });
     
     container.appendChild(paperCard);
   });
+  const empty = document.createElement('div');
+  empty.className = 'loading-container view-empty';
+  container.appendChild(empty);
+  applyViewFilter();
 }
 
 function showPaperDetails(paper, paperIndex) {
@@ -1907,7 +1912,7 @@ function showPaperDetails(paper, paperIndex) {
   }
   
   modal.classList.add('active');
-  PaperViews.set(paper.id);
+  PaperViews.opened(paper.id);
   document.body.style.overflow = 'hidden';
 }
 
@@ -1920,6 +1925,7 @@ function closeModal() {
   
   modal.classList.remove('active');
   document.body.style.overflow = '';
+  applyViewFilter();
 }
 
 // 导航到上一篇论文
@@ -1928,7 +1934,7 @@ function navigateToPreviousPaper() {
   
   currentPaperIndex = currentPaperIndex > 0 ? currentPaperIndex - 1 : currentFilteredPapers.length - 1;
   const paper = currentFilteredPapers[currentPaperIndex];
-  showPaperDetails(paper, currentPaperIndex + 1);
+  showPaperDetails(paper, rankedPapers.indexOf(paper) + 1);
 }
 
 // 导航到下一篇论文
@@ -1937,7 +1943,7 @@ function navigateToNextPaper() {
   
   currentPaperIndex = currentPaperIndex < currentFilteredPapers.length - 1 ? currentPaperIndex + 1 : 0;
   const paper = currentFilteredPapers[currentPaperIndex];
-  showPaperDetails(paper, currentPaperIndex + 1);
+  showPaperDetails(paper, rankedPapers.indexOf(paper) + 1);
 }
 
 // 显示随机论文
@@ -1956,7 +1962,7 @@ function showRandomPaper() {
   currentPaperIndex = randomIndex;
   
   // 显示随机论文
-  showPaperDetails(randomPaper, currentPaperIndex + 1);
+  showPaperDetails(randomPaper, rankedPapers.indexOf(randomPaper) + 1);
   
   // 显示随机论文指示器
   showRandomPaperIndicator();

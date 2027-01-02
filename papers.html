@@ -9,7 +9,7 @@
     <link rel="shortcut icon" type="image/png" href="assets/logo2-removebg-preview.png">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-    <link rel="stylesheet" href="css/styles.css?v=2.2.0">
+    <link rel="stylesheet" href="css/styles.css?v=2.3.0">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
 
     <!-- Authentication Scripts -->
@@ -17,7 +17,7 @@
     <script src="js/auth.js"></script>
     <!-- Data Source Configuration -->
     <script src="js/data-config.js"></script>
-    <script src="js/paper-views.js?v=1"></script>
+    <script src="js/paper-views.js?v=2"></script>
     <script>
         Auth.requireAuth();
         document.addEventListener('DOMContentLoaded', function() {
@@ -107,6 +107,11 @@
                         </div>
                     </div>
                     <div class="filter-scroll" id="filterTags"></div>
+                    <div class="sort-controls" id="viewFilter" role="group" aria-label="阅读状态">
+                        <button type="button" data-view="all" class="active" aria-pressed="true">全部</button>
+                        <button type="button" data-view="unseen" aria-pressed="false">未读 <span id="unseenCount">0</span></button>
+                        <button type="button" data-view="seen" aria-pressed="false">已读 <span id="seenCount">0</span></button>
+                    </div>
                 </div>
             </div>
         </header>
@@ -152,7 +157,7 @@
                 <div class="paper-modal-body" id="modalBody"></div>
                 <div class="paper-modal-footer">
                     <div class="paper-navigation">
-                        <span class="navigation-hint">← → navigate · space random</span>
+                        <button class="view-status" id="modalViewStatus" type="button"></button>
                         <span id="paperPosition" class="paper-position">-</span>
                     </div>
                     <div class="paper-modal-buttons">
@@ -201,6 +206,6 @@
         </svg>
     </button>
 
-    <script src="js/app.js?v=2.3.2"></script>
+    <script src="js/app.js?v=2.4.0"></script>
 </body>
 </html>

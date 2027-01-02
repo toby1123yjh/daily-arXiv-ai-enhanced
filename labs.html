@@ -8,8 +8,8 @@
     <link rel="icon" type="image/png" href="assets/logo2-removebg-preview.png">
     <link rel="shortcut icon" type="image/png" href="assets/logo2-removebg-preview.png">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
-    <link rel="stylesheet" href="css/styles.css?v=2.1.0">
-    <link rel="stylesheet" href="css/trending.css?v=2.7.0">
+    <link rel="stylesheet" href="css/styles.css?v=2.3.0">
+    <link rel="stylesheet" href="css/trending.css?v=2.9.1">
     <link rel="stylesheet" href="css/labs.css?v=2.8.0">
 
     <!-- Authentication Scripts -->
@@ -17,7 +17,7 @@
     <script src="js/auth.js"></script>
     <!-- Data Source Configuration -->
     <script src="js/data-config.js"></script>
-    <script src="js/paper-views.js?v=1"></script>
+    <script src="js/paper-views.js?v=2"></script>
     <script>
         Auth.requireAuth();
         document.addEventListener('DOMContentLoaded', function() {
@@ -166,7 +166,7 @@
                 <div class="paper-modal-body" id="modalBody"></div>
                 <div class="paper-modal-footer">
                     <div class="paper-navigation">
-                        <span class="navigation-hint">Esc to close</span>
+                        <button class="view-status" id="modalViewStatus" type="button"></button>
                     </div>
                     <div class="paper-modal-buttons">
                         <a id="kimiChatLink" href="#" target="_blank" class="button icon-button" title="Ask KimiChat">
@@ -216,6 +216,6 @@
         </svg>
     </button>
 
-    <script src="js/labs.js?v=2.8.3"></script>
+    <script src="js/labs.js?v=2.9.0"></script>
 </body>
 </html>

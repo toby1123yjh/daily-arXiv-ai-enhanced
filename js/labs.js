@@ -24,6 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initToolbarListeners();
   applyInitialUrlParams();
   initModalListeners();
+  window.addEventListener('paper-views-changed', refreshDossierViews);
   initBackToTop();
   loadLeadersData();
 });
@@ -701,6 +702,7 @@ function renderLabDossierContent(item, isOrg, rankNum) {
           <div class="lab-paper-item" data-dossier-paper="${escapeHtml(p.id)}">
             <div class="lab-paper-head">
               <span class="lab-paper-date">${escapeHtml(p.date || '')}</span>
+              <button type="button" class="view-status"></button>
               ${leadTag}
               <span class="lab-paper-title">${escapeHtml(p.title)}</span>
               ${topicMiniHtml}
@@ -833,10 +835,20 @@ function renderLabDossierContent(item, isOrg, rankNum) {
   });
 
   bodyEl.querySelectorAll('[data-dossier-paper]').forEach(row => {
+    PaperViews.bindStatus(row.querySelector('.view-status'), row.dataset.dossierPaper, refreshDossierViews);
     row.addEventListener('click', () => {
       const p = papersMap[row.dataset.dossierPaper];
       if (p) showPaperModal(p);
     });
+  });
+  refreshDossierViews();
+}
+
+function refreshDossierViews() {
+  document.querySelectorAll('[data-dossier-paper]').forEach(row => {
+    const seen = PaperViews.has(row.dataset.dossierPaper);
+    row.classList.toggle('is-seen', seen);
+    PaperViews.updateStatus(row.querySelector('.view-status'), seen);
   });
 }
 
@@ -945,12 +957,13 @@ function showPaperModal(paper) {
   document.getElementById('kimiChatLink').href = `https://www.kimi.com/_prefill_chat?prefill_prompt=${encodeURIComponent(prompt)}&send_immediately=true&force_search=true`;
 
   modal.classList.add('active');
-  PaperViews.set(paper.id);
+  PaperViews.opened(paper.id);
   document.body.style.overflow = 'hidden';
 }
 
 function closeModal() {
   document.getElementById('paperModal').classList.remove('active');
+  refreshDossierViews();
   const labModal = document.getElementById('labDetailModal');
   if (!labModal || !labModal.classList.contains('active')) {
     document.body.style.overflow = '';
